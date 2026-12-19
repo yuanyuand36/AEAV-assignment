@@ -26,7 +26,8 @@ Dependencies: pandas >= 2.2, pytest >= 8 (see `requirements.txt`).
 | `config/settings.py` | All settings: student ID, paths, reference labels, fine cap, loan periods. Logic never hard-codes these. |
 | `scripts/generate_library_data_by_id.py` | The module's own dataset generator, copied **unmodified** from the module Colab notebook `library_data_generator.ipynb` (MJMortensonWarwick/AnalyticsEngineering2026). It is reused with attribution; all pipeline code in `src/` is written for this assignment. |
 | `scripts/regenerate_raw.py` | Calls the generator with the student ID and writes `data/raw/`. |
-| `src/bronze.py` | Loads raw files untouched; writes a manifest with rows, columns, SHA-256 and load time. |
+| `src/bronze.py` | Loads raw files untouched; writes a manifest with rows, columns, SHA-256 and load time; scans money columns for non-GBP markers. |
+| `src/dedup.py` | Conflict-aware key resolver: exact copies removed, agreeing same-key rows collapse to a winner, disagreeing rows flagged `dedup_conflict` for review. |
 | `src/silver*.py` | Clean, deduplicate and flag each table; pure functions per table. |
 | `src/gold.py` | Business-ready tables feeding the Tableau dashboard. |
 | `src/*_checks.py` | Layer checks and reconciliation. |
@@ -56,5 +57,11 @@ Dependencies: pandas >= 2.2, pytest >= 8 (see `requirements.txt`).
 - **Orphans**: loans referencing an unknown member or item are retained and
   flagged (`member_known`, `item_known`); unknown items fall under
   `Unknown` in gold so totals still reconcile.
+- **Deduplication**: same-key rows are compared on a normalised signature;
+  agreeing rows collapse to one deterministic winner, disagreements are flagged
+  `dedup_conflict` and kept for review rather than silently merged.
+- **Currency**: all amounts are recorded in GBP; bare numbers without a symbol
+  are treated as GBP, and any non-GBP symbol or code fails the bronze check.
+  No FX conversion is applied in this single-currency source.
 - Re-running the pipeline produces the same gold outputs (deterministic), and
   the raw files are never modified after generation.
