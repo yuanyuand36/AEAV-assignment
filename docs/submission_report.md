@@ -1,6 +1,6 @@
 # IB9SR0 Analytics Engineering, AI & Visualisation — Individual Assignment 2026-2027
 
-**University of Warwick · MSB AAI**
+**University of Warwick · MSBAAI**
 **Student number:** 5791377
 **Submission file:** `5791377.pdf`
 **Dataset:** fictional community-library service, calendar year 2025; student-ID seed 5791377, layout variant D (the `loans` table carries the branch **name** in column `branch`, not a branch id).
