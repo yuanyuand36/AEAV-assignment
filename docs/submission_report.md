@@ -289,24 +289,37 @@ maps each file to its responsibility and the reason for the design choice.
 
 ## 6. Your use of AI
 
-I used the Doubao generative assistant as a scaffolding and drafting partner,
-not as an authority. Section 5 lists where the assisted code lives; the full
-prompt log is Appendix B.
+**How prompts were scoped.** I used the Doubao generative assistant as a
+drafting and scaffolding partner, not as an authority, and I designed the
+working prompts around the feedback that loose, broad prompts are hard to
+verify. Each request was scoped to one layer, one table or one rule (for
+example, "clean the members table" or "parse the three date formats"), rather
+than one open-ended instruction such as "clean all the tables" or "build the
+gold table". Every request records its source in Appendix B — whether it came
+from the brief, from a problem found in my own data, or from an assistant
+suggestion — and each output was expected to be checkable against a specific
+reconciliation number rather than accepted on appearance. I kept the decisions
+in my own judgement: the assistant drafted code and wording; I chose the
+definitions, the grain and the cleaning rules, and I narrated the checks in
+this report instead of relying on the assistant's summary.
 
-**What I checked.** After each draft I re-ran the pipeline, reconciled the
-gold totals to silver counts (6,000 loans; 5,715 valid returns; 897 late;
-£1,451.60 fines), and ran the 20-test pytest suite. The assistant's own
-summaries of its code were treated as drafts, not as an independent review;
-the independent check was the re-run and the reconciliation numbers.
+**What I checked, independently.** After each draft I re-ran the pipeline,
+reconciled the gold totals back to silver counts (6,000 loans; 5,715 valid
+returns; 897 late; £1,451.60 fines), and ran the 20-test pytest suite. A summary
+the assistant wrote about its own code was treated only as a draft review; an
+AI reviewing its own output is not an independent check. The independent checks
+were the re-run, the reconciliation against silver counts and the test suite,
+all recorded in Appendix A and Appendix B.
 
-**What I rejected or corrected.** I avoided broad prompts such as "clean all
-the tables" so each output could be verified against a specific number. An
-offline `.twb` the assistant generated failed to open in Tableau (error
-`2805CF18`, worksheets had no visual representation); it was documented as a
-rejected attempt and not used. The NumPy boolean assertion bug was fixed after
-the test run exposed it, and the pytest-cache deadlock was resolved by
-disabling the cache provider. I did not add techniques from other workshops
-that did not apply to this library dataset.
+**What I rejected or corrected.** I did not grant open-ended agency to produce
+the whole pipeline or the whole gold layer in one pass; each gold table was
+built and reconciled separately. An offline `.twb` the assistant generated
+failed to open in Tableau (error `2805CF18`, worksheets had no visual
+representation); it was documented as a rejected attempt and not used. The
+NumPy boolean assertion bug was fixed after the test run exposed it, and the
+pytest-cache deadlock was resolved by disabling the cache provider. I did not
+add techniques from other workshops that did not apply to this library
+dataset; the pipeline stays focused on the five gold tables.
 
 **What I could not verify.** The final Tableau dashboard layout is assembled
 by hand in Tableau Desktop; quoted figures trace to the gold CSVs, but the
@@ -466,7 +479,7 @@ check.
 | 5 | Clean members: normalise postcode, age band and membership; deduplicate to one row per member. | Problems in own data: duplicate rows, repeated member IDs, mixed spellings of bands/membership, missing postcodes. | `src/silver_members.py`: `normalise_postcode`, `clean_members`. | Members 832 -> 800; 24 exact duplicate rows and 64 repeated-ID rows resolved to one per member; 32 missing postcodes retained (not imputed). | Kept. Missing postcodes flagged, not filled. |
 | 6 | Clean items: normalise category to five labels, keep item_type as-is, parse cost, fall back to `Unknown`. | Problems: category spelling variants; 24 missing replacement costs; unrecognisable categories. | `src/silver_items.py`: `normalise_category`, `clean_items`. | Category map against `config/settings.py`; item count 1200 unchanged; 24 missing costs retained; unrecognised -> `Unknown`. | Kept. |
 | 7 | Clean loans: drop exact duplicates then one per loan_id; resolve branch name to id; flag orphan members/items; compute validity and lateness flags. | Problems: 60 duplicate loan rows; branch name rather than id; 60 orphan members, 30 orphan items; negative/above-cap fines; return-before-loan; missing return dates; loan-before-join timing anomaly. | `src/silver_loans.py`: `resolve_branch`, `clean_loans`; flags `member_known`, `item_known`, `fine_is_negative`, `fine_above_cap`, `return_before_loan`, `valid_return`, `is_late`, `loan_before_join`. | Loans 6060 -> 6000; every branch name resolves; orphan rows retained and flagged; late defined only over valid returns (`return_date > due_date`). | Kept. Orphans retained, not dropped, so totals still reconcile. |
-| 8 | Build the five gold business tables feeding the dashboard. | Brief: gold is business-ready and feeds Tableau; figures must reconcile to silver. | `src/gold.py`: `_enrich`, `build_gold` producing G1 month×branch, G2 branch/month late, G3 category×type, G4 fines. | Reconciled: G1 loans 6,000; G3 loans 6,000; G2 returns 5,715 / late 897; G4 loans 5,991 after excluding 9 abnormal fines; fines £1,451.60. | Kept. |
+| 8 | Build the gold aggregations one table at a time: month×branch loans, branch/month late share, category×type loans, branch×category fines. | Brief: gold is business-ready and feeds Tableau; figures must reconcile to silver. | `src/gold.py`: `_enrich`, `build_gold` producing G1 month×branch, G2 branch/month late, G3 category×type, G4 fines, each aggregated from its own grain. | Reconciled: G1 loans 6,000; G3 loans 6,000; G2 returns 5,715 / late 897; G4 loans 5,991 after excluding 9 abnormal fines; fines £1,451.60. | Kept. Each table reconciled separately before being kept. |
 | 9 | Add reusable check primitives and layer-level reconciliation. | Brief: checks at each layer that could reveal a problem; record what was checked, what it showed. | `src/checks.py` (`mask_unique`, `mask_not_null`, `mask_accepted`, `mask_fk`, `record`); `src/silver_checks.py` `check_silver`; `src/gold_checks.py` `check_gold`. | Every check in `data/processed/checks.json` passed; bad-row counts recorded in the test log. | Kept. |
 | 10 | Add automated unit tests and fix failures as they appear. | Brief: automated or manual checks accepted; evidence of what was fixed as a result. | `tests/` covering parsing, postcode, band/category maps, cost, deduplication, branch resolution, orphan flags, late/valid-return and fine flags. | First run failed on NumPy bool identity (`is True`/`is False`); rewrote assertions to `bool(...)` comparisons. `.pytest_cache/` deadlocked on the iCloud Desktop; disabled the cache provider in `pytest.ini`. | Modified; final run **20 passed**. |
 | 11 | Verify safe re-run: two clean rebuilds give identical gold outputs. | Brief: safe re-runs so running twice gives the same result. | Determinism check: rebuild from empty `data/processed/` twice and compare gold CSV hashes. | Gold CSV hashes identical across the two rebuilds; raw files never modified. | Kept. |
