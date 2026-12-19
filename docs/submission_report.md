@@ -259,10 +259,11 @@ still reconcile.
 
 ## 5. Links to your code
 
-The pipeline is organised so that each file has one responsibility; commits
-are recorded in the local Git repository as the work proceeds (the repository
-will be pushed to GitHub before the deadline; commit hashes are recorded at
-commit time).
+The pipeline is organised so that each file has one responsibility. The code
+is held in a Git repository on GitHub:
+`https://github.com/yuanyuand36/AEAV-assignment`, branch `main`; the first
+commit is `4d8c21f8030a6ddf195291c668f2e50cd7baf015`. The table below maps
+each file to its responsibility and the reason for the design choice.
 
 | File | Key functions | What it does and why it is written that way |
 |---|---|---|
