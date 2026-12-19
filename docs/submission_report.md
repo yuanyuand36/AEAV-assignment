@@ -281,8 +281,9 @@ each file to its responsibility and the reason for the design choice.
 | `scripts/generate_library_data_by_id.py` | — | The module's own dataset generator, copied **unmodified** from the module Colab notebook (MJMortensonWarwick/AnalyticsEngineering2026) and reused with attribution. |
 | `scripts/regenerate_raw.py` | — | Calls the generator with the student ID and writes `data/raw/`; separates data generation from the pipeline. |
 | `src/bronze.py` | `load_raw`, `build_bronze`, `check_bronze`, `_sha256` | Loads raw files as strings without coercion, writes a manifest with rows, columns, SHA-256 and load time, and checks baseline row counts. |
-| `src/parsing.py` | `parse_date`, `parse_date_series`, `parse_money`, `clean_label` | Shared day-first date parser, £-money parser and label normaliser, reused by every silver table to keep parsing consistent. |
+| `src/parsing.py` | `parse_date`, `parse_date_series`, `parse_money`, `clean_label`, `detect_non_gbp_marker` | Shared day-first date parser, GBP money parser, label normaliser and non-GBP marker detector, reused by every silver table to keep parsing consistent. |
 | `src/checks.py` | `mask_unique`, `mask_not_null`, `mask_accepted`, `mask_fk`, `record` | Reusable check masks and a record packager; layer code combines them into auditable check results. |
+| `src/dedup.py` | `resolve_key_duplicates` | Conflict-aware key resolver: exact copies removed; same-key rows compared on a normalised signature, agreeing rows collapse to a deterministic winner, disagreeing rows are flagged `dedup_conflict` and retained for review. |
 | `src/silver.py` | `_read`, `build_silver` | Orchestrates the four silver cleaners and writes silver CSVs; keeps the per-table cleaners decoupled. |
 | `src/silver_members.py` | `normalise_postcode`, `clean_members` | Member postcode/band/membership normalisation and one-row-per-member deduplication. |
 | `src/silver_items.py` | `normalise_category`, `clean_items` | Category normalisation to five labels, type stripping, cost parsing, `Unknown` fallback. |
