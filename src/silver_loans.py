@@ -4,6 +4,7 @@ from __future__ import annotations
 import pandas as pd
 
 from config.settings import FINE_CAP_GBP, LOANS_BRANCH_COL
+from src.dedup import resolve_key_duplicates
 from src.parsing import clean_label, parse_date_series, parse_money
 
 
@@ -61,5 +62,7 @@ def clean_loans(
         df["loan_date"] < df["join_date"]
     )
 
-    df = df.drop_duplicates(subset="loan_id", keep="first").reset_index(drop=True)
+    sig_cols = ["member_id", "item_id", "branch_id", "loan_date", "due_date",
+                "return_date", "fine_charged"]
+    df, _, _ = resolve_key_duplicates(df, "loan_id", sig_cols)
     return df

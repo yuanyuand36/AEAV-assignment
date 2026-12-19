@@ -70,6 +70,11 @@ UNKNOWN_CATEGORY = "Unknown"
 # Fine rules: negatives and amounts above the cap are excluded from totals.
 FINE_CAP_GBP = 10.0
 
+# Source records all amounts in this single currency; bare numbers (no symbol)
+# are treated as GBP. A non-GBP marker in a money column is flagged by bronze.
+CURRENCY = "GBP"
+MONEY_COLUMNS = {"items": "replacement_cost", "loans": "fine_charged"}
+
 # Standard loan period by item type (days), used for sanity checks only.
 LOAN_PERIOD_DAYS = {"Book": 21, "DVD": 7, "Audiobook": 14}
 

@@ -43,6 +43,20 @@ def parse_money(value) -> float:
     return float(s)
 
 
+# Non-GBP currency marker: other symbols, or a 3-letter code other than GBP.
+_NON_GBP_RE = re.compile(r"[$€¥]|\b(?!GBP\b)[A-Z]{3}\b")
+
+
+def detect_non_gbp_marker(value) -> bool:
+    """True when a money string carries a non-GBP currency symbol or code."""
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return False
+    s = str(value).strip()
+    if s == "":
+        return False
+    return bool(_NON_GBP_RE.search(s))
+
+
 _NORMALISED_WS = re.compile(r"\s+")
 
 

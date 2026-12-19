@@ -33,6 +33,8 @@ def main() -> None:
     out.write_text(json.dumps(report, indent=2), encoding="utf-8")
 
     failed = [c for c in bronze_checks if not c.get("passed", True)]
+    failed += [c for c in silver_checks_list
+               if c.get("action") == "fail" and c.get("bad_rows", 0) > 0]
     failed += [c for c in gold_checks_list if not c.get("passed", True)]
     print(f"Bronze rows: " + ", ".join(f"{k}: {v['rows']}" for k, v in manifest['tables'].items()))
     print(f"Silver: branches={len(tables['branches'])}, members={len(tables['members'])}, "

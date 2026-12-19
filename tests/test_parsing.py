@@ -1,6 +1,6 @@
 import pandas as pd
 
-from src.parsing import clean_label, parse_date, parse_money, parse_date_series
+from src.parsing import clean_label, parse_date, parse_money, parse_date_series, detect_non_gbp_marker
 
 
 def test_parse_date_iso():
@@ -36,3 +36,12 @@ def test_parse_money_strips_pound():
 def test_clean_label_collapses_space():
     assert clean_label("  Fiction  ") == "Fiction"
     assert clean_label("Non  fiction") == "Non fiction"
+
+
+def test_non_gbp_marker_detected():
+    assert detect_non_gbp_marker("£18.45") is False
+    assert detect_non_gbp_marker("12.00") is False
+    assert detect_non_gbp_marker("") is False
+    assert detect_non_gbp_marker("GBP 10.00") is False
+    assert detect_non_gbp_marker("$10.00") is True
+    assert detect_non_gbp_marker("USD 10.00") is True

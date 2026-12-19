@@ -110,12 +110,15 @@ parses day-first, so an ambiguous day/month string is not read month-first;
 unparsed values become NaT rather than being silently coerced.
 
 **Members.** The members file contained exact duplicate rows and rows that
-shared a `member_id`; `clean_members` (`src/silver_members.py`) removes exact
-duplicates first, then keeps one row per `member_id`. Postcodes are stripped
-and upper-cased; age bands and membership types are mapped to the canonical
-labels in `config/settings.py`. 32 missing postcodes were retained rather than
-imputed — I had no reliable basis to fill them, and dropping them would lose
-members.
+shared a `member_id`. `clean_members` (`src/silver_members.py`) first removes
+exact copies, then compares remaining same-ID rows on a normalised signature
+(parsed date, canonical band/membership, postcode). Rows that agree are the
+same record and collapse to one deterministic winner; rows that disagree on a
+substantive field are flagged `dedup_conflict` and retained for review rather
+than merged by row order. Postcodes are stripped and upper-cased; age bands and
+membership types map to the canonical labels in `config/settings.py`. 32
+missing postcodes were retained rather than imputed — I had no reliable basis
+to fill them, and dropping them would lose members.
 
 **Items.** Category spellings vary (e.g. `non fiction`, `childrens`,
 `ref.`); `normalise_category` (`src/silver_items.py`) maps these to five
@@ -160,6 +163,9 @@ number of bad rows, and what it showed.
 **Bronze.** `check_bronze` compares each table's row count against the recorded
 baseline (8 / 832 / 1,200 / 6,060); all passed. I also verified that raw and
 bronze CSV bytes match, and that the manifest records a SHA-256 per source file.
+The money columns are checked for non-GBP markers: the source records a single
+currency, GBP, so bare numbers are treated as GBP and no FX conversion is
+applied; another symbol or code would fail the check rather than parse silently.
 
 **Silver.** Reusable primitives in `src/checks.py` build masks for unique keys,
 non-null values, accepted categories and foreign-key matches;
@@ -167,10 +173,13 @@ non-null values, accepted categories and foreign-key matches;
 
 | Check | Bad rows | Response |
 |---|---:|---|
-| member_id unique | 0 | 24 exact duplicates + 64 repeated-ID rows resolved to one per member. |
+| member_id unique | 0 | 24 exact copies removed; 8 same-record pairs collapsed to one per member. |
+| member key conflict after normalisation | 0 | Same-ID rows agreeing after normalisation collapse; disagreeing rows are flagged and retained for review. |
 | member postcode present | 32 | Missing postcodes retained, not imputed. |
+| item key conflict after normalisation | 0 | Same-item-ID rows compared on the normalised signature; 0 conflicts. |
 | item replacement_cost present | 24 | Missing costs retained; £ stripped where present. |
 | loan_id unique | 0 | 60 exact duplicate rows removed; one row per loan. |
+| loan key conflict after normalisation | 0 | Same-loan-ID rows compared on the normalised signature; 0 conflicts. |
 | loan member known | 60 | Orphans retained and flagged `member_known=False`. |
 | loan item known | 30 | Orphans retained and flagged `item_known=False`. |
 | fine negative | 6 | Excluded from fine totals. |
@@ -188,10 +197,11 @@ gold table back to silver:
 - Late rates lie in [0,1]: branch 12.72%–18.43%, month 14.01%–19.42%.
 - G4 loans 5,991 = 6,000 − 9 abnormal fines; total fines £1,451.60, non-negative.
 
-**Automated tests.** `pytest` runs 20 tests covering date/money parsing,
-postcode normalisation, age-band and category mapping, cost parsing,
-deduplication, branch resolution, orphan flags, late/valid-return logic and
-fine flags. Final run: **20 passed**. Two failures were fixed as they arose:
+**Automated tests.** `pytest` runs 24 tests covering date/money parsing,
+non-GBP marker detection, postcode normalisation, age-band and category
+mapping, cost parsing, two-stage deduplication (same-record collapse and
+conflict retention), branch resolution, orphan flags, late/valid-return logic
+and fine flags. Final run: **24 passed**. Two failures were fixed as they arose:
 initial tests compared NumPy booleans with `is True`/`is False`, which does
 not hold; assertions were rewritten to `bool(...)` comparisons. Writing the
 pytest cache on the iCloud-synced Desktop hit a file-provider lock, so the
@@ -305,7 +315,7 @@ this report instead of relying on the assistant's summary.
 
 **What I checked, independently.** After each draft I re-ran the pipeline,
 reconciled the gold totals back to silver counts (6,000 loans; 5,715 valid
-returns; 897 late; £1,451.60 fines), and ran the 20-test pytest suite. A summary
+returns; 897 late; £1,451.60 fines), and ran the 24-test pytest suite. A summary
 the assistant wrote about its own code was treated only as a draft review; an
 AI reviewing its own output is not an independent check. The independent checks
 were the re-run, the reconciliation against silver counts and the test suite,
@@ -374,7 +384,9 @@ machine-readable `data/processed/checks.json`.)*
 
 Bronze keeps the raw files byte-for-byte (verified: raw CSV bytes equal bronze
 CSV bytes). The manifest records source file, row count, columns, SHA-256 and
-UTC load time.
+UTC load time. The money columns carry only `£` or a bare number (GBP); a
+non-GBP symbol or code would be flagged as a failed check. No FX conversion is
+applied in this single-currency source.
 
 ## A.2 Silver — cleaning and flags
 
@@ -383,18 +395,21 @@ loans 6,000.
 
 | Check | Action | Bad rows | What it showed / response |
 |---|---|---:|---|
-| member_id unique | fail | 0 | 24 exact duplicate rows + 64 repeated-ID rows removed to one per member. |
+| member_id unique | fail | 0 | 24 exact copies removed; 8 same-record pairs collapsed to one per member. |
 | member join_date parsed | fail | 0 | All three date formats parsed; no unparsed dates. |
 | member age_band accepted | fail | 0 | All spellings mapped to the five canonical bands. |
 | member membership accepted | fail | 0 | Standard / Junior / Concession only. |
 | member postcode present | flag | 32 | Missing postcodes retained (not imputed). |
 | member home_branch known | flag | 0 | All member branches resolve. |
+| member key conflict after normalisation | fail | 0 | Same-ID rows agreeing after normalisation collapse; disagreeing rows flagged and retained for review. |
 | item_id unique | fail | 0 | No duplicate item IDs. |
 | item_type accepted | fail | 0 | Book / DVD / Audiobook; DVD is not title-cased. |
 | item replacement_cost present | flag | 24 | Missing costs retained; £ stripped where present. |
 | item category recognised | flag | 0 | Unknown spellings fall back to `Unknown`; none left unrecognised here. |
+| item key conflict after normalisation | fail | 0 | Same-item-ID rows compared on the normalised signature; 0 conflicts. |
 | loan_id unique | fail | 0 | 60 exact duplicate rows removed; one row per loan. |
 | loan branch resolved | fail | 0 | All loan branch names resolve to a branch_id after strip/upper. |
+| loan key conflict after normalisation | fail | 0 | Same-loan-ID rows compared on the normalised signature; 0 conflicts. |
 | loan member known | quarantine | 60 | Orphan members retained and flagged `member_known=False`. |
 | loan item known | quarantine | 30 | Orphan items retained and flagged `item_known=False`. |
 | fine negative | flag | 6 | Excluded from fine totals. |
@@ -430,10 +445,10 @@ negative fines and 3 above-cap fines; blank fines count as £0.
 
 ## A.4 Automated tests
 
-`pytest` — 20 passed. Covers date/money parsing, postcode normalisation,
-age-band and category mapping, cost parsing, deduplication, branch
-resolution, orphan flags, late/valid-return logic, fine flags and the
-loan-before-join flag.
+`pytest` — 24 passed. Covers date/money parsing, non-GBP marker detection,
+postcode normalisation, age-band and category mapping, cost parsing, two-stage
+deduplication (same-record collapse and conflict retention), branch resolution,
+orphan flags, late/valid-return logic, fine flags and the loan-before-join flag.
 
 ## A.5 Determinism and raw preservation
 
@@ -476,12 +491,12 @@ check.
 | 2 | Propose a bronze / silver / gold design with settings kept separate from logic. | Brief: three layers, re-runnable, settings (paths, IDs, reference labels, caps) separated from logic. | Layer map and a `config/settings.py` holding student ID, paths, category/age-band maps, fine cap and gold filenames. | Checked that no `src/` file hard-codes a path, ID or reference list; all come from `config/settings.py`. | Kept, after verifying the separation rule held in every module. |
 | 3 | Build bronze: load raw files untouched, record row counts, columns, SHA-256 and load time. | Brief: bronze keeps raw data with load information; raw must never be modified. | `src/bronze.py` (`load_raw`, `build_bronze`, `check_bronze`, `_sha256`). | Compared raw and bronze CSV bytes (byte-for-byte match); manifest row counts match the recorded baseline. | Kept. |
 | 4 | Write shared parsing for three date formats, £-money, and whitespace labels. | Data: dates arrive ISO, `dd/mm/YYYY`, `dd Mon YYYY`; fines carry a £; labels have stray spaces. | `src/parsing.py`: `parse_date`, `parse_date_series`, `parse_money`, `clean_label`. Day-first parsing to avoid month/day swaps. | Unit tests parse each format; unparsed dates return NaT; money blank -> NaN. | Kept. |
-| 5 | Clean members: normalise postcode, age band and membership; deduplicate to one row per member. | Problems in own data: duplicate rows, repeated member IDs, mixed spellings of bands/membership, missing postcodes. | `src/silver_members.py`: `normalise_postcode`, `clean_members`. | Members 832 -> 800; 24 exact duplicate rows and 64 repeated-ID rows resolved to one per member; 32 missing postcodes retained (not imputed). | Kept. Missing postcodes flagged, not filled. |
+| 5 | Clean members: normalise postcode, age band and membership; deduplicate to one row per member. | Problems in own data: duplicate rows, repeated member IDs, mixed spellings of bands/membership, missing postcodes. | `src/silver_members.py`: `normalise_postcode`, `clean_members`; two-stage resolver `src/dedup.py`. | Members 832 -> 800; 24 exact copies removed; 8 same-record pairs collapsed; 32 missing postcodes retained. Same-ID rows agreeing after normalisation collapse; disagreeing rows are flagged `dedup_conflict` and retained for review. | Kept. Missing postcodes flagged, not filled; conflicts are not silently merged. |
 | 6 | Clean items: normalise category to five labels, keep item_type as-is, parse cost, fall back to `Unknown`. | Problems: category spelling variants; 24 missing replacement costs; unrecognisable categories. | `src/silver_items.py`: `normalise_category`, `clean_items`. | Category map against `config/settings.py`; item count 1200 unchanged; 24 missing costs retained; unrecognised -> `Unknown`. | Kept. |
-| 7 | Clean loans: drop exact duplicates then one per loan_id; resolve branch name to id; flag orphan members/items; compute validity and lateness flags. | Problems: 60 duplicate loan rows; branch name rather than id; 60 orphan members, 30 orphan items; negative/above-cap fines; return-before-loan; missing return dates; loan-before-join timing anomaly. | `src/silver_loans.py`: `resolve_branch`, `clean_loans`; flags `member_known`, `item_known`, `fine_is_negative`, `fine_above_cap`, `return_before_loan`, `valid_return`, `is_late`, `loan_before_join`. | Loans 6060 -> 6000; every branch name resolves; orphan rows retained and flagged; late defined only over valid returns (`return_date > due_date`). | Kept. Orphans retained, not dropped, so totals still reconcile. |
+| 7 | Clean loans: drop exact duplicates then resolve one row per loan_id; resolve branch name to id; flag orphan members/items; compute validity and lateness flags. | Problems: 60 duplicate loan rows; branch name rather than id; 60 orphan members, 30 orphan items; negative/above-cap fines; return-before-loan; missing return dates; loan-before-join timing anomaly. | `src/silver_loans.py`: `resolve_branch`, `clean_loans`; two-stage resolver `src/dedup.py`; flags `member_known`, `item_known`, `fine_is_negative`, `fine_above_cap`, `return_before_loan`, `valid_return`, `is_late`, `loan_before_join`. | Loans 6060 -> 6000; 60 exact copies removed; 0 residual loan_id conflicts; every branch name resolves; orphan rows retained and flagged; late defined only over valid returns (`return_date > due_date`). | Kept. Orphans retained, not dropped, so totals still reconcile. |
 | 8 | Build the gold aggregations one table at a time: month×branch loans, branch/month late share, category×type loans, branch×category fines. | Brief: gold is business-ready and feeds Tableau; figures must reconcile to silver. | `src/gold.py`: `_enrich`, `build_gold` producing G1 month×branch, G2 branch/month late, G3 category×type, G4 fines, each aggregated from its own grain. | Reconciled: G1 loans 6,000; G3 loans 6,000; G2 returns 5,715 / late 897; G4 loans 5,991 after excluding 9 abnormal fines; fines £1,451.60. | Kept. Each table reconciled separately before being kept. |
 | 9 | Add reusable check primitives and layer-level reconciliation. | Brief: checks at each layer that could reveal a problem; record what was checked, what it showed. | `src/checks.py` (`mask_unique`, `mask_not_null`, `mask_accepted`, `mask_fk`, `record`); `src/silver_checks.py` `check_silver`; `src/gold_checks.py` `check_gold`. | Every check in `data/processed/checks.json` passed; bad-row counts recorded in the test log. | Kept. |
-| 10 | Add automated unit tests and fix failures as they appear. | Brief: automated or manual checks accepted; evidence of what was fixed as a result. | `tests/` covering parsing, postcode, band/category maps, cost, deduplication, branch resolution, orphan flags, late/valid-return and fine flags. | First run failed on NumPy bool identity (`is True`/`is False`); rewrote assertions to `bool(...)` comparisons. `.pytest_cache/` deadlocked on the iCloud Desktop; disabled the cache provider in `pytest.ini`. | Modified; final run **20 passed**. |
+| 10 | Add automated unit tests and fix failures as they appear. | Brief: automated or manual checks accepted; evidence of what was fixed as a result. | `tests/` covering parsing, non-GBP markers, postcode, band/category maps, cost, two-stage deduplication (same-record collapse and conflict retention), branch resolution, orphan flags, late/valid-return and fine flags. | First run failed on NumPy bool identity (`is True`/`is False`); rewrote assertions to `bool(...)` comparisons. `.pytest_cache/` deadlocked on the iCloud Desktop; disabled the cache provider in `pytest.ini`. | Modified; final run **24 passed**. |
 | 11 | Verify safe re-run: two clean rebuilds give identical gold outputs. | Brief: safe re-runs so running twice gives the same result. | Determinism check: rebuild from empty `data/processed/` twice and compare gold CSV hashes. | Gold CSV hashes identical across the two rebuilds; raw files never modified. | Kept. |
 | 12 | Connect the five gold CSVs in Tableau and build five views plus one dashboard. | Brief: export gold to CSV and build a Tableau dashboard answering the business questions. | Click-by-click guide `docs/tableau_build_guide.md`; workbook `Book1.twb` connected to the local gold files. | Verified preview row/field types in Tableau (e.g. fines 48 rows, 5 fields); remaining view assembly and dashboard layout are completed in Tableau Desktop by hand; screenshots saved to `docs/screenshots/`. | In progress at submission; views specified by source table and columns in Section 4. |
 | 13 | (Rejected) Generate an offline `.twb` XML directly and open it in Tableau. | Attempted to automate view assembly when GUI automation was unreliable. | `tools/build_workbook.py` wrote a `.twb` with five datasources, five worksheets and one dashboard. | Tableau opened the file but raised error `2805CF18` (dashboard-referenced worksheets had no visual representation); the worksheet model did not load. The XML could not be verified as rendered. | **Rejected.** The unverifiable workbook was not used; code retained in `tools/` for reference only. The GUI hand-build in `Book1.twb` is the retained path. |

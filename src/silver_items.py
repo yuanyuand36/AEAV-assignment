@@ -4,6 +4,7 @@ from __future__ import annotations
 import pandas as pd
 
 from config.settings import CATEGORY_MAP, ITEM_TYPES, UNKNOWN_CATEGORY
+from src.dedup import resolve_key_duplicates
 from src.parsing import clean_label, parse_money
 
 
@@ -19,5 +20,7 @@ def clean_items(raw: pd.DataFrame) -> pd.DataFrame:
     df["item_type"] = df["item_type"].map(clean_label)  # keep DVD, do not title-case
     df["replacement_cost"] = df["replacement_cost"].map(parse_money)
 
-    df = df.drop_duplicates().reset_index(drop=True)
+    df = df.drop_duplicates()
+    sig_cols = ["item_type", "category", "replacement_cost", "home_branch_id"]
+    df, _, _ = resolve_key_duplicates(df, "item_id", sig_cols)
     return df

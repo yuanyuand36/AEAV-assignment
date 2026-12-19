@@ -4,6 +4,7 @@ from __future__ import annotations
 import pandas as pd
 
 from config.settings import AGE_BAND_MAP, MEMBERSHIP_TYPES
+from src.dedup import resolve_key_duplicates
 from src.parsing import clean_label, parse_date_series
 
 
@@ -27,7 +28,10 @@ def clean_members(raw: pd.DataFrame) -> pd.DataFrame:
     df["membership_type"] = df["membership_type"].map(clean_label)
     df["postcode"] = df["postcode"].map(normalise_postcode)
 
-    # First remove exact duplicate rows, then keep one row per member_id.
+    # Exact copies first; then resolve same member_id on the normalised
+    # signature. Agreeing rows collapse to one winner; disagreeing rows are
+    # flagged dedup_conflict and retained for review.
     df = df.drop_duplicates()
-    df = df.drop_duplicates(subset="member_id", keep="first").reset_index(drop=True)
+    sig_cols = ["join_date", "age_band", "membership_type", "home_branch_id", "postcode"]
+    df, _, _ = resolve_key_duplicates(df, "member_id", sig_cols)
     return df

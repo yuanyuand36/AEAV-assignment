@@ -40,3 +40,33 @@ def test_join_date_parsed():
     out = clean_members(_raw())
     assert pd.api.types.is_datetime64_any_dtype(out["join_date"])
     assert out["join_date"].notna().all()
+
+
+def test_format_only_duplicate_collapses():
+    raw = pd.DataFrame({
+        "member_id": ["M00001", "M00001"],
+        "join_date": ["2025-01-04", "04/01/2025"],
+        "age_band": ["under 12", "under 12"],
+        "membership_type": ["Junior", "Junior"],
+        "home_branch_id": ["B01", "B01"],
+        "postcode": ["ZZ2 3GA", "zz23ga"],
+    })
+    out = clean_members(raw)
+    assert len(out) == 1
+    assert not bool(out["dedup_conflict"].iloc[0])
+
+
+def test_conflicting_rows_flagged_and_kept():
+    raw = pd.DataFrame({
+        "member_id": ["M00001", "M00001", "M00002"],
+        "join_date": ["2025-01-04", "2025-02-04", "05/01/2025"],
+        "age_band": ["under 12", "18 to 34", "12 to 17"],
+        "membership_type": ["Junior", "Standard", "Junior"],
+        "home_branch_id": ["B01", "B02", "B02"],
+        "postcode": ["zz23ga", "ZZ9 9ZZ", "ZZ4 4GX"],
+    })
+    out = clean_members(raw)
+    assert len(out) == 3  # conflict rows retained, not silently merged
+    by = dict(zip(out["member_id"], out["dedup_conflict"]))
+    assert bool(by["M00001"]) is True
+    assert bool(by["M00002"]) is False

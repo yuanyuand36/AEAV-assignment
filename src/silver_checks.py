@@ -30,6 +30,9 @@ def check_silver(tables: dict[str, pd.DataFrame]) -> list[dict]:
                          "missing postcode retained"))
     checks.append(record("member home_branch known",
                          mask_fk(members, "home_branch_id", branches, "branch_id"), "flag"))
+    checks.append(record("member key conflict after normalisation",
+                         members["dedup_conflict"], "fail",
+                         "same member_id with disagreeing fields; retained for review"))
 
     # ---- items
     checks.append(record("item_id unique", mask_unique(items, "item_id"), "fail"))
@@ -42,10 +45,16 @@ def check_silver(tables: dict[str, pd.DataFrame]) -> list[dict]:
                          mask_accepted(items, "category",
                                        ["Fiction", "Non-fiction", "Children", "Reference",
                                         "Film", "Unknown"]), "flag"))
+    checks.append(record("item key conflict after normalisation",
+                         items["dedup_conflict"], "fail",
+                         "same item_id with disagreeing fields; retained for review"))
 
     # ---- loans
     checks.append(record("loan_id unique", mask_unique(loans, "loan_id"), "fail"))
     checks.append(record("loan branch resolved", mask_not_null(loans, "branch_id"), "fail"))
+    checks.append(record("loan key conflict after normalisation",
+                         loans["dedup_conflict"], "fail",
+                         "same loan_id with disagreeing fields; retained for review"))
     checks.append(record("loan member known", ~loans["member_known"], "quarantine",
                          "orphan member retained and flagged"))
     checks.append(record("loan item known", ~loans["item_known"], "quarantine",

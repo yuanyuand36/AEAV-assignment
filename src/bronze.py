@@ -13,7 +13,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from config.settings import BRONZE_DIR, EXPECTED_RAW_ROWS, RAW_DIR, RAW_FILES
+from config.settings import BRONZE_DIR, EXPECTED_RAW_ROWS, MONEY_COLUMNS, RAW_DIR, RAW_FILES
+from src.parsing import detect_non_gbp_marker
 
 
 def _sha256(path: Path) -> str:
@@ -40,12 +41,18 @@ def build_bronze() -> dict:
         bronze_path = BRONZE_DIR / f"{name}.csv"
         df.to_csv(bronze_path, index=False)
 
+        non_gbp = 0
+        if name in MONEY_COLUMNS:
+            col = MONEY_COLUMNS[name]
+            non_gbp = int(df[col].map(detect_non_gbp_marker).sum())
+
         manifest["tables"][name] = {
             "source_file": raw_path.name,
             "rows": int(len(df)),
             "columns": list(df.columns),
             "sha256": _sha256(raw_path),
             "expected_rows": EXPECTED_RAW_ROWS[name],
+            "non_gbp_markers": non_gbp,
         }
 
     with open(BRONZE_DIR / "manifest.json", "w", encoding="utf-8") as f:
@@ -64,5 +71,13 @@ def check_bronze(manifest: dict) -> list[dict]:
             "bad_rows": 0 if ok else abs(meta["rows"] - meta["expected_rows"]),
             "note": f"saw {meta['rows']}, expected {meta['expected_rows']}",
             "passed": ok,
+        })
+        markers = meta.get("non_gbp_markers", 0)
+        checks.append({
+            "check": f"currency GBP only {name}",
+            "action": "fail",
+            "bad_rows": markers,
+            "note": f"{markers} non-GBP marker(s); source amounts assumed GBP",
+            "passed": markers == 0,
         })
     return checks

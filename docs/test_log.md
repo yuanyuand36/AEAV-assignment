@@ -22,6 +22,11 @@ Bronze keeps the raw files byte-for-byte (verified: raw CSV bytes equal bronze
 CSV bytes). The manifest records source file, row count, columns, SHA-256 and
 UTC load time.
 
+A currency check scans the money columns (`items.replacement_cost`,
+`loans.fine_charged`): only `£` or a bare number (GBP) appears, 0 non-GBP
+markers. Source amounts are recorded in a single currency, GBP; a `$`, `€`,
+`¥` or another 3-letter currency code would be flagged as a failed check.
+
 ## 2. Silver — cleaning and flags
 
 After cleaning and deduplication: branches 8, members 800, items 1200,
@@ -29,16 +34,18 @@ loans 6000.
 
 | Check | Action | Bad rows | What it showed / response |
 |---|---|---:|---|
-| member_id unique | fail | 0 | 24 exact duplicate rows + 64 repeated-ID rows removed to one per member. |
+| member_id unique | fail | 0 | Two-stage dedup: 24 exact copies removed; 8 same-record pairs (16 rows) collapsed to 8. |
 | member join_date parsed | fail | 0 | All three date formats parsed; no unparsed dates. |
 | member age_band accepted | fail | 0 | All spellings mapped to the five canonical bands. |
 | member membership accepted | fail | 0 | Standard / Junior / Concession only. |
 | member postcode present | flag | 32 | Missing postcodes retained (not imputed). |
 | member home_branch known | flag | 0 | All member branches resolve. |
+| member key conflict after normalisation | fail | 0 | Same member_id rows agreeing after normalisation collapse; disagreeing rows are flagged and retained for review. 0 conflicts here. |
 | item_id unique | fail | 0 | No duplicate item IDs. |
 | item_type accepted | fail | 0 | Book / DVD / Audiobook; DVD is not title-cased. |
 | item replacement_cost present | flag | 24 | Missing costs retained; £ stripped where present. |
 | item category recognised | flag | 0 | Unknown spellings fall back to `Unknown`; none left unrecognised here. |
+| item key conflict after normalisation | fail | 0 | Same item_id rows compared on the normalised signature; 0 conflicts here. |
 | loan_id unique | fail | 0 | 60 exact duplicate rows removed; one row per loan. |
 | loan branch resolved | fail | 0 | All loan branch names resolve to a branch_id after strip/upper. |
 | loan member known | quarantine | 60 | Orphan members retained and flagged `member_known=False`. |
@@ -75,8 +82,9 @@ G4 excludes 6 negative fines and 3 above-cap fines; blank fines count as £0.
 
 ## 4. Automated tests
 
-`pytest` — 20 passed. Covers date/money parsing, postcode normalisation,
-age-band and category mapping, cost parsing, deduplication, branch resolution,
+`pytest` — 24 passed. Covers date/money parsing, non-GBP marker detection,
+postcode normalisation, age-band and category mapping, cost parsing, two-stage
+deduplication (same-record collapse and conflict retention), branch resolution,
 orphan flags, late/valid-return logic, fine flags and the loan-before-join
 flag.
 
@@ -97,3 +105,14 @@ flag.
    `pytest.ini` (`-p no:cacheprovider`).
 3. **Date parsing**: dates arrive in ISO, `dd/mm/YYYY` and `dd Mon YYYY`; the
    parser is day-first so ambiguous strings are not read month-first.
+4. **Conflict resolution rule**: after exact-row removal, rows sharing a key
+   are compared on a normalised signature (parsed dates, canonical labels,
+   normalised postcode). Agreeing rows are the same record and collapse to one
+   deterministic winner (most non-null fields, then source order). Rows that
+   disagree on a substantive field are not merged by order: they are flagged
+   `dedup_conflict`, kept for review, and fail the silver check. In this
+   dataset 0 such conflicts were found.
+5. **Currency assumption**: all amounts are recorded in GBP; bare numbers
+   without a symbol are treated as GBP, and any non-GBP symbol/code is flagged
+   by bronze rather than parsed silently. No FX conversion is applied in a
+   single-currency source.
